@@ -262,11 +262,6 @@ with); only a content BUMP of an existing asset needs a fresh `@1.0.<next>`.
   % unified.asset { name="OpamBuildWrapper", file="assets/opam/build-locked-package.sh" }
   \dk.asset(byteSize: "26341", checksum: (sha256: "8437c0a31dcbfeb418ed953802fd1b90d0e921d40200dfb127e5c649e609c487"))\;
 
-### CommonsLang_OCaml.Apparatus@1.0.23
-
-  % unified.asset { name="OpamLockHelper", file="assets/opam-lock/dk_opam_lock.ml" }
-  \dk.asset(byteSize: "71780", checksum: (sha256: "d34044804b9cb86a7029533815c410e82b5cdbef31801a58cee430cad2d9a93a"))\;
-
 ### CommonsLang_OCaml.Apparatus@1.0.24
 
   % unified.asset { name="DkMLRunBuildHost", file="assets/dkml/run-build-host.sh" }
@@ -277,6 +272,11 @@ with); only a content BUMP of an existing asset needs a fresh `@1.0.<next>`.
 
   % unified.asset { name="DkMLPatchNoNativeToplevel", file="assets/dkml/patch-r-c-ocaml-2-build-host-no-native-toplevel.sh" }
   \dk.asset(byteSize: "886", checksum: (sha256: "09ae131dc488b6d5c2c5d1625adb080aa887edfd2c237c76614fbc930e12b41e"))\;
+
+### CommonsLang_OCaml.Apparatus@1.0.25
+
+  % unified.asset { name="OpamLockHelper", file="assets/opam-lock/dk_opam_lock.ml" }
+  \dk.asset(byteSize: "70855", checksum: (sha256: "bb974754c8bd185a7ef30ba03df48a4231ccbc60aebc9693077480cf3f3e3957"))\;
 
 ## Dk.OpamLock
 
@@ -349,7 +349,7 @@ and `opam show` to read each package's version, source, dependencies, and build
 commands, and never runs `opam install`. opam has no switch-less solve, since
 the solver needs a switch's repositories, pins, and os/arch variables, so Solve
 creates an empty opam switch purely as a throwaway resolution context: it adds
-the pinned repositories, applies the version pins from dk-opam-pins.txt,
+the pinned repositories, applies the version pins from dk-opam.ini,
 path-pins the local packages, then resolves. That switch is an ephemeral local
 switch in the rule's sandbox, unique per run so no cross-project or cross-run
 pin leaks into the lock, and the rule removes it once the solve finishes;
@@ -405,7 +405,7 @@ objects stay usable across build trees.
   `OCAMLBUILD_LIBDIR=..`, so ocamlbuild computes its libdir at runtime.
 + Both sources are addressed by git commit, so the pin does not move. The
   substitution is a property of the lock the helper writes; downstream projects
-  do not list these packages in their `dk-opam-pins.txt`.
+  do not list these packages in their `dk-opam.ini`.
 + The DkML `4.14.3+relocatable` toolchain supplies the runtime support the two
   forks rely on (`standard_library_relative`, `-set-runtime-default`), so no
   compiler change is needed.

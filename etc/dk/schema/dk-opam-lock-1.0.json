@@ -19,7 +19,7 @@
         "pins": { "type": "string", "description": "The pin table's project path, in locks written before CommonsLang_OCaml.Dk.OpamLock@1.1.26." },
         "config": {
           "type": "object",
-          "description": "The configuration the solve read (dk-opam.ini, or the older dk-opam-pins.txt): its project path and its sha256 after CRLF and CR become LF. Absent when the project has no configuration.",
+          "description": "The configuration the solve read (dk-opam.ini): its project path and its sha256 after CRLF and CR become LF. Absent when the project has no configuration.",
           "properties": { "path": { "type": "string" }, "sha256": { "type": "string" } }
         },
         "tools": {

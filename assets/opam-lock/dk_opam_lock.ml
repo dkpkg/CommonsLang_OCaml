@@ -697,7 +697,7 @@ let opam_show_all ~opam ~switchargs ~keys =
   by_key
 
 (* --------------------------------------------------------------------- *)
-(* Pin table (dk-opam-pins.txt).                                          *)
+(* Configuration (dk-opam.ini).                                          *)
 (* --------------------------------------------------------------------- *)
 type pins = {
   repos : (string * string) list;  (* name, url -- in file order *)
@@ -727,7 +727,9 @@ let lf_normalize content =
 (* The INI form of the configuration (dk-opam.ini). Sections: [solve] osversion =
    VERSION; [repositories] NAME = URL; [pinned] NAME = VERSION; [unpinned]
    NAME =; [archexcludes] NAME = ARCH,ARCH. ';' and '#' start a comment line.
-   An unknown section or key, or a line outside a section, is an error. *)
+   An unknown section or key, or a line outside a section, is an error. The
+   line form of dk-opam-pins.txt (`pin NAME VERSION`) is refused: its first
+   line falls outside a section. *)
 let parse_config_ini content =
   let repos = ref [] and pinned = ref [] and floats = ref [] and arche = ref []
   and osversion = ref None and section = ref "" in
@@ -743,7 +745,14 @@ let parse_config_ini content =
          | "solve" | "repositories" | "pinned" | "unpinned" | "archexcludes" -> ()
          | _ -> fail "the configuration has an unknown section [%s]" name);
         section := name
-      end else begin
+      end else if !section = "" then
+        fail "the configuration line `%s` is outside a section. The configuration \
+              is dk-opam.ini, in INI form with the sections [solve], \
+              [repositories], [pinned], [unpinned] and [archexcludes]; the line \
+              form of dk-opam-pins.txt (`pin NAME VERSION`) is no longer read, \
+              so move each `pin NAME VERSION` to `NAME = VERSION` under [pinned]"
+          line
+      else begin
         let key, value =
           match String.index_opt line '=' with
           | Some i -> (S.trim (String.sub line 0 i), S.trim (String.sub line (i + 1) (String.length line - i - 1)))
@@ -751,7 +760,6 @@ let parse_config_ini content =
         in
         if key = "" then fail "the configuration line `%s` has no key" line;
         match !section with
-        | "" -> fail "the configuration line `%s` is outside a section" line
         | "solve" ->
             if key = "osversion" then osversion := Some value
             else fail "the configuration has an unknown [solve] key `%s`" key
@@ -765,29 +773,6 @@ let parse_config_ini content =
       end)
     (S.lines content);
   { repos = List.rev !repos; reponames = List.rev_map fst !repos;
-    pinned = List.rev !pinned; floats = List.rev !floats;
-    archexcludes = List.rev !arche; osversion = !osversion }
-
-(* A configuration is INI when a non-comment line starts with '['; otherwise it is
-   the line form of dk-opam-pins.txt. *)
-let is_ini_config content =
-  List.exists (fun l -> S.starts_with ~prefix:"[" l) (S.lines content)
-
-let parse_pins content =
-  let repos = ref [] and reponames = ref [] and pinned = ref []
-  and floats = ref [] and arche = ref [] and osversion = ref None in
-  List.iter
-    (fun line ->
-      if not (S.starts_with ~prefix:"#" line) then
-        match S.words line with
-        | "repo" :: name :: url :: _ -> repos := (name, url) :: !repos; reponames := name :: !reponames
-        | "pin" :: name :: ver :: _ -> pinned := (name, ver) :: !pinned
-        | "float" :: name :: _ -> floats := name :: !floats
-        | "archexclude" :: name :: arch :: _ -> arche := (name, arch) :: !arche
-        | "osversion" :: v :: _ -> osversion := Some v
-        | _ -> ())
-    (S.lines content);
-  { repos = List.rev !repos; reponames = List.rev !reponames;
     pinned = List.rev !pinned; floats = List.rev !floats;
     archexcludes = List.rev !arche; osversion = !osversion }
 
@@ -1164,8 +1149,7 @@ let do_solve o =
     let n = in_channel_length ic in
     let content = really_input_string ic n in
     close_in ic;
-    let parse = if is_ini_config content then parse_config_ini else parse_pins in
-    (parse content, Sha256.digest_string (lf_normalize content))
+    (parse_config_ini content, Sha256.digest_string (lf_normalize content))
   in
   let pins, config_sha256 = pins in
   if pins.osversion = None then
@@ -1444,14 +1428,15 @@ let selftest () =
   check "sha256(56 chars)"
     (Sha256.digest_string "abcdbcdecdefdefgefghfghighijhijkijkljklmklmnlmnomnopnopq")
     "248d6a61d20638b8e5c026930c3e6039a33ce45964ff2167f6ecedd419db06c1";
-  (* The INI configuration gives the same table as the line form. *)
+  (* The INI configuration: every section reaches its field. *)
   (let ini = parse_config_ini
      "; c\n[solve]\nosversion = 2.4.3.29\n[repositories]\nr = git+https://x/y#c\n[unpinned]\nppxlib =\n[pinned]\na = 1.0\n[archexcludes]\nm = x86_32, arm64\n" in
-   let txt = parse_pins
-     "repo r git+https://x/y#c\nfloat ppxlib\npin a 1.0\narchexclude m x86_32\narchexclude m arm64\nosversion 2.4.3.29\n" in
-   check "ini = txt configuration" (string_of_bool (ini = txt)) "true";
-   check "ini detected" (string_of_bool (is_ini_config "# x\n[pinned]\na = 1\n")) "true";
-   check "txt not ini" (string_of_bool (is_ini_config "pin a 1\n")) "false");
+   check "ini repos" (String.concat "," (List.map (fun (n, u) -> n ^ "=" ^ u) ini.repos)) "r=git+https://x/y#c";
+   check "ini reponames" (String.concat "," ini.reponames) "r";
+   check "ini pinned" (String.concat "," (List.map (fun (n, v) -> n ^ "=" ^ v) ini.pinned)) "a=1.0";
+   check "ini unpinned" (String.concat "," ini.floats) "ppxlib";
+   check "ini archexcludes" (String.concat "," (List.map (fun (n, a) -> n ^ ":" ^ a) ini.archexcludes)) "m:x86_32,m:arm64";
+   check "ini osversion" (Option.value ini.osversion ~default:"") "2.4.3.29");
   (* opam reads OPAMVAR_ names with '-' as '_'. *)
   check "opamvar os-distribution" (opamvar_name "os-distribution") "OPAMVAR_os_distribution";
   check "opamvar os-version" (opamvar_name "os-version") "OPAMVAR_os_version";
@@ -1459,8 +1444,8 @@ let selftest () =
   (* The configuration checksum ignores the line endings of the checkout. *)
   check "lf_normalize crlf" (lf_normalize "a\r\nb\rc\n") "a\nb\nc\n";
   check "config sha256 crlf = lf"
-    (Sha256.digest_string (lf_normalize "pin x 1\r\nfloat y\r\n"))
-    (Sha256.digest_string (lf_normalize "pin x 1\nfloat y\n"));
+    (Sha256.digest_string (lf_normalize "[pinned]\r\nx = 1\r\n"))
+    (Sha256.digest_string (lf_normalize "[pinned]\nx = 1\n"));
   (* JSON encoder shape *)
   check "json empty arr" (Json.to_string (Json.Arr [])) "[]";
   check "json local marker"
@@ -1478,12 +1463,6 @@ let selftest () =
   check "unquote" (S.unquote "\"https://x\"") "https://x";
   check "archive tgz" (archive_type "https://x/v1.tar.gz") "tgz";
   check "archive tbz" (archive_type "https://x/c-1.3.0.tbz") "tbz";
-  (* pins *)
-  let pf = parse_pins "# c\nrepo r1 u1\npin p1 1.0\nfloat f1\narchexclude e1 x86_32\n" in
-  check "pins repo" (String.concat "," (List.map fst pf.repos)) "r1";
-  check "pins pin" (String.concat "," (List.map fst pf.pinned)) "p1";
-  check "pins float" (String.concat "," pf.floats) "f1";
-  check "pins arch" (String.concat "," (List.map snd pf.archexcludes)) "x86_32";
   (* relocatable override: both packages resolve and carry the relocation
      flags; a non-overridden package returns None *)
   let has_sub hay needle =
@@ -1525,7 +1504,7 @@ let () =
     [ ("--opam", Arg.Set_string opam, "opam executable (required)");
       ("--work-dir", Arg.Set_string workdir, "sandbox work dir (required)");
       ("--read-config", Arg.Set_string read_config,
-       "the configuration to read (dk-opam.ini or the line form), a path the helper can open (required)");
+       "the configuration to read (dk-opam.ini), a path the helper can open (required)");
       ("--switch", Arg.String (fun s -> switch := Some s), "reuse a named switch");
       ("--slot", Arg.String (add slots), "output slot (repeatable)");
       ("--root", Arg.String (add roots), "root package (repeatable, required)");

@@ -1,5 +1,5 @@
 local M = {
-  id = "CommonsLang_OCaml.Dk.OpamLock@1.1.28",
+  id = "CommonsLang_OCaml.Dk.OpamLock@1.1.29",
   -- Declared capability manifest (engine >= 2.4.2.339; older engines ignore
   -- it). Each entry is the enforced upper bound of what that uirule may
   -- request, and the engine lists every declared capability in its trust
@@ -21,6 +21,13 @@ local M = {
   },
 }
 
+-- 1.1.29 reads the configuration only as dk-opam.ini
+-- (Apparatus.OpamLockHelper@1.0.25). The line form of dk-opam-pins.txt is
+-- refused with a message that names dk-opam.ini; Solve no longer falls back to
+-- a project dk-opam-pins.txt and fails when one is present without a
+-- dk-opam.ini; and mode=solve refuses a lock written before 1.1.26, whose
+-- generated.pins names the old file, until it is solved again.
+
 -- 1.1.27 fixes the per-slot variables of 1.1.25 (Apparatus.OpamLockHelper@1.0.23).
 -- The helper set OPAMVAR_os-distribution, OPAMVAR_os-family and
 -- OPAMVAR_os-version with a dash, and opam reads only the underscore form
@@ -32,12 +39,11 @@ local M = {
 
 -- 1.1.26 also reads the configuration in INI form, dk-opam.ini, with the
 -- sections [solve] (osversion), [repositories], [pinned], [unpinned] and
--- [archexcludes]. Solve reads config=PATH, else dk-opam.ini, else
--- dk-opam-pins.txt in the line form, which still works. pins=PATH, the
+-- [archexcludes]. Solve reads config=PATH, else dk-opam.ini. pins=PATH, the
 -- parameter's name before, now fails, so an older script is found. The
 -- configuration is optional: without one, Solve uses the default
 -- configuration, and the lock records no generated.config. Adopt seeds that
--- default as dk-opam.ini (dk-opam-pins.txt before).
+-- default as dk-opam.ini.
 
 -- 1.1.26 changes what a lock records about its solve
 -- (Apparatus.OpamLockHelper@1.0.21). generated.tools.opam.version is the
@@ -48,8 +54,7 @@ local M = {
 -- configuration produced it. generated.roots is
 -- sorted. When mode=solve replays a lock, its configuration path and its
 -- local_opam_dir must be strictly relative paths inside the project
--- (stringdk.sanitizesubpath); a lock that names one outside fails. A lock
--- written before 1.1.26, with generated.pins as a path string, still replays.
+-- (stringdk.sanitizesubpath); a lock that names one outside fails.
 
 -- 1.1.25 makes Solve give the same lock on every machine
 -- (Apparatus.OpamLockHelper@1.0.20). Through 1.1.24 each slot set only
@@ -376,7 +381,7 @@ function uirules.Solve(command, request, continue_)
       end
     end
     local files = {
-      helper = "$(get-asset CommonsLang_OCaml.Apparatus.OpamLockHelper@1.0.23 -p assets/opam-lock/dk_opam_lock.ml -f dk_opam_lock.ml)",
+      helper = "$(get-asset CommonsLang_OCaml.Apparatus.OpamLockHelper@1.0.25 -p assets/opam-lock/dk_opam_lock.ml -f dk_opam_lock.ml)",
       amalgam = "$(get-asset CommonsLang_OCaml.Apparatus.OpamFileFormat@1.0.1 -p assets/opam-lock/opam_file_format.ml -f opam_file_format.ml)"
     }
     return {
@@ -428,10 +433,10 @@ function uirules.Solve(command, request, continue_)
   -- Copy the project configuration into the sandbox. request.ui.readfile reads
   -- the checked-in project tree (request.io reads the sandbox); the helper then
   -- reads it as an ordinary file.
-  -- The configuration: config=PATH, else dk-opam.ini, else the older
-  -- dk-opam-pins.txt. It is optional: a project with neither solves with the
-  -- default table (the default opam-repository and the DkML toolchain's ocaml
-  -- and dune pins) and its lock records no generated.config. pins=PATH, the
+  -- The configuration: config=PATH, else dk-opam.ini. It is optional: a
+  -- project without one solves with the default table (the default
+  -- opam-repository and the DkML toolchain's ocaml and dune pins) and its
+  -- lock records no generated.config. pins=PATH, the
   -- parameter's name before 1.1.26, fails, so a script written for the older
   -- rule stops instead of solving with another configuration (checked at the
   -- top of Solve).
@@ -439,8 +444,13 @@ function uirules.Solve(command, request, continue_)
   if recordconfigas == nil then
     if request.ui.checksum { path = "dk-opam.ini" } ~= nil then
       recordconfigas = "dk-opam.ini"
-    elseif request.ui.checksum { path = "dk-opam-pins.txt" } ~= nil then
-      recordconfigas = "dk-opam-pins.txt"
+    else
+      -- A project that still has only dk-opam-pins.txt would otherwise solve
+      -- with the default configuration and drop its pins.
+      assert(request.ui.checksum { path = "dk-opam-pins.txt" } == nil,
+        "dk-opam-pins.txt is no longer read: move its pins into dk-opam.ini "
+          .. "(each `pin NAME VERSION` becomes `NAME = VERSION` under [pinned]) "
+          .. "and delete dk-opam-pins.txt")
     end
   end
   local configcontent = nil
@@ -1872,7 +1882,7 @@ function CommonsLang_OCaml__Dk_OpamLock__1_1_21.refuse_pins_param(request)
   assert(request.user.pins == nil,
     "pins=" .. tostring(request.user.pins) .. " is no longer a parameter of "
       .. CommonsLang_OCaml__Dk_OpamLock__1_1_21.MODVER
-      .. ": use config=PATH (the configuration, dk-opam.ini or dk-opam-pins.txt)")
+      .. ": use config=PATH (the configuration, a dk-opam.ini)")
 end
 
 -- The default configuration (dk-opam.ini): what Adopt seeds when a project has
@@ -1906,7 +1916,7 @@ end
 -- ---------------------------------------------------------------------------
 -- Adopt: first-time adoption of an opam+dune project in one dialog.
 --
--- Orchestrates the whole first-time flow: seed dk-opam-pins.txt when absent,
+-- Orchestrates the whole first-time flow: seed dk-opam.ini when absent,
 -- Solve the lock, generate the three build forms (GenerateForms), and
 -- register the workspace assets in dk.u. The maintainer supplies version=VER;
 -- the library namespace comes from the project dk.u's own sections or the git
@@ -2583,16 +2593,19 @@ function CommonsLang_OCaml__Dk_OpamLock__1_1_21.solve_user(request)
     "lock predates @1.1.8 (no generated.roots); run Solve once with explicit roots/pins to adopt the stamp")
   local u = {}
   u.roots = gen.roots
-  -- generated.config is { path, sha256 } from 1.1.26; earlier locks have
-  -- generated.pins, a path string. The lock is project data, and the helper
-  -- opens the configuration outside the Lua sandbox, so the path must be a
-  -- strictly relative path inside the project: sanitizesubpath refuses an
-  -- absolute path, a `..` escape and a path with unsafe characters.
+  -- generated.config is { path, sha256 }. A lock written before 1.1.26 has
+  -- generated.pins instead, naming dk-opam-pins.txt, and is refused. The lock
+  -- is project data, and the helper opens the configuration outside the Lua
+  -- sandbox, so the path must be a strictly relative path inside the project:
+  -- sanitizesubpath refuses an absolute path, a `..` escape and a path with
+  -- unsafe characters.
   local configpath = nil
+  assert(gen.pins == nil,
+    "the lock `" .. lockpath .. "` was written before 1.1.26 (generated.pins) "
+      .. "and names a configuration that is no longer read: move its pins into "
+      .. "dk-opam.ini, then run Solve with explicit roots to write a new lock")
   if type(gen.config) == "table" then
     configpath = gen.config.path
-  elseif gen.pins ~= nil then
-    configpath = gen.pins
   end
   if configpath ~= nil then
     local safe, why = stringdk.sanitizesubpath(configpath)

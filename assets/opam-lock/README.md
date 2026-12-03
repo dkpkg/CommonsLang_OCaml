@@ -25,7 +25,7 @@ stdout as the lock — mirroring `CommonsLang_Python`'s
 
     ocamlc -w -a unix.cma opam_file_format.ml dk_opam_lock.ml -o dk_opam_lock.bc
     ocamlrun dk_opam_lock.bc solve \
-      --opam <opam> --work-dir <sandbox> --pins-file <dk-opam-pins.txt> \
+      --opam <opam> --work-dir <sandbox> --read-config <dk-opam.ini> \
       --root DkZero_Exec --root DkOne_Exec \
       [--slot Release.Windows_x86_64 ...] [--local-opam-dir <dir>] \
       [--switch <name>] [--wtest] [--msys2 <dir> --git <dir>] \
