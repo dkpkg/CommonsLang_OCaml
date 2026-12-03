@@ -53,7 +53,7 @@ ladder lives in pre-2026-08 release tags and git history (see dk.u
 
   $ run-function CommonsLang_OCaml.Dk.OpamLock.Export@1.1.29 -f ${RUNTIME}/OpamLock.Export-1.1.29.zip
   \test(pass)
-  \dk.object(abi: "Release.Darwin_arm64", value-id: "o73wmgqmhhx7zubdxx2rrhc5o2srzueaoif6e6yzx6aiqb3rp5ooq")\;
+  \dk.object(abi: "Release.Darwin_arm64", value-id: "ola6iaeojye72rhgqnmxhodresrc7sk2pdy5u4wqp2sfolnr3roea")\;
 
 
 ## Dk.OpamBuild
